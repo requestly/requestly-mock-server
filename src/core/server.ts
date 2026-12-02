@@ -9,6 +9,7 @@ import { HarMiddleware } from "../middlewares/har";
 import { cleanupPath } from "./utils";
 import { redactQueryParams } from "./utils/redact";
 import { DEFAULT_MAX_LATENCY } from "./utils/mockProcessor";
+import { applySecurityHeaders, toServableMockResponse } from "./utils/responseHeaders";
 
 interface MockServerOptions {
     port: number;
@@ -94,7 +95,10 @@ class MockServer {
             console.debug("[Debug] Final Mock Response", mockResponse);
 
             res.locals.rq_metadata = mockResponse.metadata;
-            return res.status(mockResponse.statusCode).set(mockResponse.headers).send(mockResponse.body);
+            const servableResponse = toServableMockResponse(mockResponse);
+            res.status(servableResponse.statusCode).set(servableResponse.headers);
+            applySecurityHeaders(res);
+            return res.send(servableResponse.body);
         });
     
         return app;

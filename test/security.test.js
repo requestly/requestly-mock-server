@@ -129,3 +129,71 @@ test("FileLogSink keeps every log file inside its directory", async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("HTML mocks are refused and other mocks keep their content type", () => {
+  const { toServableMockResponse, HTML_NOT_SUPPORTED_MESSAGE } = require("../build/core/utils/responseHeaders");
+  const html = "<script>alert(1)</script>";
+  for (const contentType of ["text/html", "TEXT/HTML; charset=UTF-8", " application/xhtml+xml "]) {
+    const servable = toServableMockResponse({ statusCode: 200, headers: { "Content-Type": contentType }, body: html, metadata: { mockId: "m" } });
+    assert.equal(servable.statusCode, 403);
+    assert.equal(servable.body, HTML_NOT_SUPPORTED_MESSAGE);
+    assert.deepEqual(servable.headers, { "Content-Type": "text/plain; charset=utf-8" });
+    assert.deepEqual(servable.metadata, { mockId: "m" });
+  }
+  for (const contentType of ["application/json", "text/plain", "application/javascript", "text/css", "application/xml", "image/svg+xml"]) {
+    const response = { statusCode: 201, headers: { "content-type": contentType, "x-custom": "1" }, body: "b" };
+    assert.deepEqual(toServableMockResponse(response), response);
+  }
+});
+
+test("a mock without a content type is sent as text/plain, and Service-Worker-Allowed is dropped", () => {
+  const { toServableMockResponse } = require("../build/core/utils/responseHeaders");
+  assert.deepEqual(toServableMockResponse({ statusCode: 200, headers: {}, body: "<b>x</b>" }).headers, { "Content-Type": "text/plain; charset=utf-8" });
+  assert.deepEqual(toServableMockResponse({ statusCode: 200, headers: { "content-type": "" }, body: "x" }).headers, { "Content-Type": "text/plain; charset=utf-8" });
+  const servable = toServableMockResponse({ statusCode: 200, headers: { "content-type": "application/json", "Service-Worker-Allowed": "/", "Set-Cookie": "sid=1" }, body: "{}" });
+  assert.deepEqual(servable.headers, { "content-type": "application/json", "Set-Cookie": "sid=1" });
+});
+
+test("every mock response gets nosniff and a sandbox CSP after the author's headers", async () => {
+  const { MockServer } = require("../build");
+  const mock = (id, headers, body) => ({ id, name: id, method: "GET", endpoint: id, responses: [{ id: "r", latency: 0, statusCode: 200, headers, body }] });
+  const mocks = {
+    json: mock("json", { "content-type": "application/json", "Content-Security-Policy": "default-src 'self'", "X-Content-Type-Options": "off", "Set-Cookie": "sid=1" }, "{\"a\":1}"),
+    page: mock("page", { "content-type": "text/html" }, "<script>alert(1)</script>"),
+  };
+  const config = {
+    src: {
+      getMockSelectorMap: async () => ({ json: { endpoint: "json", method: "GET" }, page: { endpoint: "page", method: "GET" } }),
+      getMock: async (id) => mocks[id] || null,
+    },
+  };
+  const originalLog = console.log;
+  const originalDebug = console.debug;
+  console.log = console.debug = () => {};
+  const listener = new MockServer({ storageConfig: config, pathPrefix: "/m" }).app.listen(0);
+  try {
+    await new Promise((resolve) => listener.once("listening", resolve));
+    const base = `http://127.0.0.1:${listener.address().port}/m`;
+
+    const json = await fetch(`${base}/json`);
+    assert.equal(json.status, 200);
+    assert.equal(await json.text(), "{\"a\":1}");
+    assert.equal(json.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(json.headers.get("content-security-policy"), "default-src 'self', sandbox");
+    assert.equal(json.headers.get("set-cookie"), "sid=1");
+
+    const page = await fetch(`${base}/page`);
+    assert.equal(page.status, 403);
+    assert.match(page.headers.get("content-type"), /^text\/plain/);
+    assert.equal((await page.text()).includes("<script>"), false);
+
+    const missing = await fetch(`${base}/nothing-here`);
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers.get("content-type"), /^text\/plain/);
+    assert.equal(missing.headers.get("content-security-policy"), "sandbox");
+  } finally {
+    listener.close();
+    console.log = originalLog;
+    console.debug = originalDebug;
+  }
+});
