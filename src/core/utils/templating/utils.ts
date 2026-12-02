@@ -16,8 +16,16 @@ export function wrapUnexpectedTemplateCaptures(
   return template.replace(
     // NOTE: breaks when "{{ }}" does not contain helper name and it comes in start 
     // example: "{id: {{ }}, name: {{ urlParam \'name\' }} }"
-    /{{\s*(\S+)(.*?)}}/g, 
-    (completeMatch, firstMatchedGroup) => {
+    //
+    // The first alternative is the original single-line pattern. The second one
+    // runs only where the first finds no match: an expression whose `}}` is on
+    // a later line. Handlebars still reads such an expression, so without it
+    // `{{lookup⏎headers 'x'}}` would reach Handlebars unescaped. Its first
+    // token stops at whitespace or `}`, and the match ends at the first `}}`,
+    // which is the same span Handlebars reads as one expression.
+    /{{\s*(\S+)(.*?)}}|{{\s*([^\s}]+)([\s\S]*?)}}/g,
+    (completeMatch, singleLineFirstGroup, _singleLineRest, multiLineFirstGroup) => {
+      const firstMatchedGroup: string = singleLineFirstGroup ?? multiLineFirstGroup;
       const matchContainsKnownHelper = helperNames.some((helperName) => {
         return firstMatchedGroup.trim() === helperName;
       });
