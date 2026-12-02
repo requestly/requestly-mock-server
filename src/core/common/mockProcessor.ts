@@ -3,27 +3,34 @@ import { HttpStatusCode } from "../../enums/mockServerResponse";
 import { MockServerResponse, RequestMethod } from "../../types";
 import { MockContextParams } from "../../types/internal";
 import { Mock, MockMetadata, Response } from "../../types/mock";
-import { validatePassword } from "../utils/mockProcessor";
+import { DEFAULT_MAX_LATENCY, getEffectiveLatency, validatePassword } from "../utils/mockProcessor";
 import { getServerMockResponse } from "../utils/mockServerResponseHelper";
 import pathMatcher from "../utils/pathMatcher";
 import { renderTemplate } from "../utils/templating";
+
+export interface MockProcessorOptions {
+  // Upper bound for a mock response's latency, in ms.
+  maxLatency?: number;
+}
 
 class MockProcessor {
   static process = async (
     mockData: Mock,
     request: Request,
-    password?: string
+    password?: string,
+    options: MockProcessorOptions = {}
   ): Promise<MockServerResponse> => {
     if (!validatePassword(mockData.password, password)) {
       return getServerMockResponse(HttpStatusCode.UNAUTHORIZED);
     }
 
-    return this.renderMockServerResponse(mockData, request);
+    return this.renderMockServerResponse(mockData, request, options);
   };
 
   static renderMockServerResponse = async (
     mockData: Mock,
     request: Request,
+    options: MockProcessorOptions = {}
   ): Promise<MockServerResponse> => {
     // TODO: Right now we select only first response.
     // In future this needs to be selected on the basis of rules
@@ -43,7 +50,7 @@ class MockProcessor {
       body: this.renderBody(responseTemplate, contextParams),
     };
 
-    await this.addDelay(responseTemplate.latency);
+    await this.addDelay(responseTemplate.latency, options.maxLatency);
     return mockServerResponse;
   };
 
@@ -72,11 +79,12 @@ class MockProcessor {
     return finalBody;
   };
 
-  // Time in ms
-  // TODO: Write logic for delay here
-  static addDelay = async (delay: number = 0) => {
-    console.debug(`[Debug] Adding delay of ${delay}`);
-    return new Promise((resolve) => setTimeout(resolve, delay));
+  // Time in ms. The delay is capped at maxLatency (default 5000 ms), so a mock
+  // cannot hold a request open for an unbounded time.
+  static addDelay = async (delay: number = 0, maxLatency: number = DEFAULT_MAX_LATENCY) => {
+    const effectiveDelay = getEffectiveLatency(delay, maxLatency);
+    console.debug(`[Debug] Adding delay of ${effectiveDelay}`);
+    return new Promise((resolve) => setTimeout(resolve, effectiveDelay));
   };
 }
 

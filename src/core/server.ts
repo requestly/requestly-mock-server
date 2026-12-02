@@ -8,11 +8,14 @@ import { MockServerResponse } from "../types";
 import { HarMiddleware } from "../middlewares/har";
 import { cleanupPath } from "./utils";
 import { redactQueryParams } from "./utils/redact";
+import { DEFAULT_MAX_LATENCY } from "./utils/mockProcessor";
 
 interface MockServerOptions {
     port: number;
     pathPrefix: string;
     storageConfig: Config;
+    // Upper bound for a mock response's latency, in ms. Defaults to 5000.
+    maxLatency: number;
 }
 
 /* To make the constructor options optional except for storageConfig */
@@ -27,6 +30,7 @@ class MockServer {
             storageConfig: options.storageConfig,
             port: options.port ?? 3000,
             pathPrefix: options.pathPrefix ?? "",
+            maxLatency: options.maxLatency ?? DEFAULT_MAX_LATENCY,
         };
 
 
@@ -84,7 +88,9 @@ class MockServer {
                 console.log(`Path after stripping prefix and cleanup: ${req.path}`);
             }
     
-            const mockResponse: MockServerResponse = await MockServerHandler.handleEndpoint(req);
+            const mockResponse: MockServerResponse = await MockServerHandler.handleEndpoint(req, {
+                maxLatency: this.serverOptions.maxLatency,
+            });
             console.debug("[Debug] Final Mock Response", mockResponse);
 
             res.locals.rq_metadata = mockResponse.metadata;
