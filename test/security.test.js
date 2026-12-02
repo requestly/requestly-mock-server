@@ -87,6 +87,17 @@ test("a template that would run anything but a known helper is refused", () => {
   assert.throws(() => renderTemplate("{{a}}\\{{lookup headers 'x-internal-token'}}", params), refused);
   // A helper name followed by `/x` is the property path `header/x`, not the helper.
   assert.throws(() => renderTemplate("{{header /x}}", params), refused);
+  // A nested call to anything but a known helper runs before the outer helper.
+  assert.throws(() => renderTemplate("{{method (log headers.[x-internal-token])}}", params), refused);
+  assert.throws(() => renderTemplate("{{header 'x' (lookup headers 'x-internal-token')}}", params), refused);
+  assert.throws(() => renderTemplate("{{header 'x' fallback=(log 'a')}}", params), refused);
+});
+
+test("helper calls with literal, path or nested helper arguments still render", () => {
+  const params = { urlParams: { id: "x-test" }, method: "GET", statusCode: 200, headers: { "x-test": "hello" } };
+  assert.equal(renderTemplate("{{header \"x-name\" \"fallback\"}}", params), "fallback");
+  assert.equal(renderTemplate("{{header (urlParam 'id')}}", params), "hello");
+  assert.equal(renderTemplate("{{header 'x-missing' method}}", params), "GET");
 });
 
 test("backslashes before a helper keep their Handlebars meaning", () => {
