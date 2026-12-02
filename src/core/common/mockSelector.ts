@@ -2,12 +2,14 @@ import storageService from "../../services/storageService";
 import { RequestMethod } from "../../types";
 import { Mock } from "../../types/mock";
 import pathMatcher from "../utils/pathMatcher";
+import { redactQueryParams } from "../utils/redact";
 
 
 class MockSelector {
     // Selects and return the first mock which matches the current endpoint
     static selectMock = async (endpoint: string, method: RequestMethod, kwargs: any): Promise<Mock | null | undefined>=> {
-        console.debug("[MockSelector]", endpoint, method, kwargs)
+        // Log a redacted copy: kwargs.queryParams carries the mock password.
+        console.debug("[MockSelector]", endpoint, method, kwargs ? { ...kwargs, queryParams: redactQueryParams(kwargs.queryParams) } : kwargs)
 
         const mockSelectorMap: any = await storageService.getMockSelectorMap(kwargs) || {};
         let mockId = null;

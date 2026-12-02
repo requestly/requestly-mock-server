@@ -1,13 +1,13 @@
 import { Request } from "express";
 import { MockServerResponse, RequestMethod } from "../../types";
-import MockProcessor from "./mockProcessor";
+import MockProcessor, { MockProcessorOptions } from "./mockProcessor";
 import MockSelector from "./mockSelector";
 import { getServerMockResponse } from "../utils/mockServerResponseHelper";
 import { HttpStatusCode } from "../../enums/mockServerResponse";
 import { RQ_PASSWORD } from "../../constants/queryParams";
 
 class MockServerHandler {
-    static handleEndpoint = async (req: Request): Promise<MockServerResponse> => {
+    static handleEndpoint = async (req: Request, options: MockProcessorOptions = {}): Promise<MockServerResponse> => {
         let endpoint = req.path;
         const method  = req.method as RequestMethod;
         const queryParams = req.query || {};
@@ -24,6 +24,7 @@ class MockServerHandler {
                 mockData, 
                 req,
                 queryParams[RQ_PASSWORD] as string,
+                options,
             );
             return {
                 ...mockResponse,

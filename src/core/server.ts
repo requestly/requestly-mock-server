@@ -7,11 +7,15 @@ import storageService from "../services/storageService";
 import { MockServerResponse } from "../types";
 import { HarMiddleware } from "../middlewares/har";
 import { cleanupPath } from "./utils";
+import { redactQueryParams } from "./utils/redact";
+import { DEFAULT_MAX_LATENCY } from "./utils/mockProcessor";
 
 interface MockServerOptions {
     port: number;
     pathPrefix: string;
     storageConfig: Config;
+    // Upper bound for a mock response's latency, in ms. Defaults to 5000.
+    maxLatency: number;
 }
 
 /* To make the constructor options optional except for storageConfig */
@@ -26,6 +30,7 @@ class MockServer {
             storageConfig: options.storageConfig,
             port: options.port ?? 3000,
             pathPrefix: options.pathPrefix ?? "",
+            maxLatency: options.maxLatency ?? DEFAULT_MAX_LATENCY,
         };
 
 
@@ -71,7 +76,7 @@ class MockServer {
         app.all(regex, async (req: Request, res: Response) => {
             console.log(`Initial Request`);
             console.log(`Path: ${req.path}`);
-            console.log(`Query Params: ${JSON.stringify(req.query)}`);
+            console.log(`Query Params: ${JSON.stringify(redactQueryParams(req.query))}`);
     
             // Stripping URL prefix
             if(req.path.indexOf(this.serverOptions.pathPrefix) === 0) {
@@ -83,7 +88,9 @@ class MockServer {
                 console.log(`Path after stripping prefix and cleanup: ${req.path}`);
             }
     
-            const mockResponse: MockServerResponse = await MockServerHandler.handleEndpoint(req);
+            const mockResponse: MockServerResponse = await MockServerHandler.handleEndpoint(req, {
+                maxLatency: this.serverOptions.maxLatency,
+            });
             console.debug("[Debug] Final Mock Response", mockResponse);
 
             res.locals.rq_metadata = mockResponse.metadata;

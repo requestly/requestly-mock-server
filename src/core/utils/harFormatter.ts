@@ -6,6 +6,7 @@ import type {
 import { IncomingHttpHeaders, OutgoingHttpHeaders } from "http";
 import { Request, Response } from "express";
 import { RequestMethod } from "../../types";
+import { redactQueryParams, redactUrl } from "./redact";
 
 export const getHarHeaders = (headers: IncomingHttpHeaders | OutgoingHttpHeaders): HarHeader[] => {
     const harHeaders: HarHeader[] = [];
@@ -51,7 +52,8 @@ export const getPostData = (req: Request): HarRequest['postData'] => {
 }
 
 export const getHarRequestQueryString = (req: Request): HarRequest['queryString'] => {
-    const queryObject: Request['query'] = req.query;
+    // HAR entries are stored as logs, so the mock password is redacted here.
+    const queryObject = redactQueryParams(req.query);
 
     const queryString: HarRequest['queryString'] = [];
   
@@ -70,7 +72,7 @@ export const buildHarRequest = (req: Request): HarRequest => {
     const requestData = getPostData(req)
     return {
         method: req.method,
-        url: req.url,
+        url: redactUrl(req.url),
         httpVersion: req.httpVersion,
         cookies: [],
         headers: getHarHeaders(req.headers),
