@@ -66,26 +66,41 @@ test("templates render helpers on one or several lines", () => {
   assert.equal(renderTemplate("{{ urlParam\n'id'\n}} done", params), "42 done");
 });
 
-test("expressions that are not helpers stay literal, even across lines", () => {
+test("expressions that are not helpers stay literal on one line, as before", () => {
   const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { "x-internal-token": "secret123", "x-inject": "<img src=x>" } };
   assert.equal(renderTemplate("{{lookup headers 'x-internal-token'}}", params), "{{lookup headers 'x-internal-token'}}");
-  assert.equal(renderTemplate("{{lookup\nheaders 'x-internal-token'}}", params), "{{lookup\nheaders 'x-internal-token'}}");
-  assert.equal(renderTemplate("{{headers.[x-internal-token]\n}}", params), "{{headers.[x-internal-token]\n}}");
   assert.equal(renderTemplate("{{{header 'x-inject'}}}", params), "{{{header 'x-inject'}}}");
-  assert.equal(renderTemplate("{{{header\n'x-inject'}}}", params), "{{{header\n'x-inject'}}}");
+  assert.equal(renderTemplate("{{foo}} and {{ urlParam 'name' }}", params), "{{foo}} and {{ urlParam 'name' }}");
 });
 
-test("backslashes before an expression never make it live", () => {
-  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { "x-internal-token": "secret123" } };
-  // Handlebars reads `\{{` as literal and `\\{{` as a backslash plus a live expression.
-  assert.equal(renderTemplate("\\{{lookup headers 'x-internal-token'}}", params), "{{lookup headers 'x-internal-token'}}");
-  assert.equal(renderTemplate("\\\\{{lookup headers 'x-internal-token'}}", params), "\\{{lookup headers 'x-internal-token'}}");
-  assert.equal(renderTemplate("\\\\\\{{lookup headers 'x-internal-token'}}", params), "\\\\{{lookup headers 'x-internal-token'}}");
-  assert.equal(renderTemplate("\\{{lookup\nheaders 'x-internal-token'}}", params), "{{lookup\nheaders 'x-internal-token'}}");
-  assert.equal(renderTemplate("{{a}}\\{{lookup headers 'x-internal-token'}}", params).includes("secret123"), false);
-  // Helpers keep their Handlebars meaning.
+test("a template that would run anything but a known helper is refused", () => {
+  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { "x-internal-token": "secret123", "x-inject": "<img src=x>" } };
+  const refused = { message: "Mock template contains an unsupported expression" };
+  // Split across lines, so the single-line escaping doesn't see it.
+  assert.throws(() => renderTemplate("{{lookup\nheaders 'x-internal-token'}}", params), refused);
+  assert.throws(() => renderTemplate("{{headers.[x-internal-token]\n}}", params), refused);
+  assert.throws(() => renderTemplate("{{{header\n'x-inject'}}}", params), refused);
+  assert.throws(() => renderTemplate("{{#each\nheaders}}x{{/each\n}}", params), refused);
+  // A backslash before it: escaping adds a second one, which Handlebars reads as live.
+  assert.throws(() => renderTemplate("\\{{lookup headers 'x-internal-token'}}", params), refused);
+  assert.throws(() => renderTemplate("\\\\{{lookup headers 'x-internal-token'}}", params), refused);
+  assert.throws(() => renderTemplate("{{a}}\\{{lookup headers 'x-internal-token'}}", params), refused);
+  // A helper name followed by `/x` is the property path `header/x`, not the helper.
+  assert.throws(() => renderTemplate("{{header /x}}", params), refused);
+});
+
+test("backslashes before a helper keep their Handlebars meaning", () => {
+  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: {} };
   assert.equal(renderTemplate("\\{{method}}", params), "{{method}}");
   assert.equal(renderTemplate("\\\\{{method}}", params), "\\GET");
+  assert.equal(renderTemplate("\\{{lookup\nheaders 'x'}}", params), "{{lookup\nheaders 'x'}}");
+});
+
+test("comments render nothing, as before", () => {
+  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { authorization: "Bearer tok" } };
+  assert.equal(renderTemplate("{{! example:\n\\{{header 'authorization'}}", params), "");
+  assert.equal(renderTemplate("{{! note\nmore}} after", params), " after");
+  assert.equal(renderTemplate("{{!-- a\n {{lookup headers 'authorization'}} --}} after", params), " after");
 });
 
 test("FileLogSink keeps every log file inside its directory", async () => {
