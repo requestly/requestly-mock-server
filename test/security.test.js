@@ -1,0 +1,90 @@
+// Run with `npm test` (builds first). Uses Node's built-in test runner against
+// the compiled build, so it needs no extra dependencies.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { redactQueryParams, redactUrl } = require("../build");
+const { validatePassword, getEffectiveLatency, DEFAULT_MAX_LATENCY } = require("../build/core/utils/mockProcessor");
+const { renderTemplate } = require("../build/core/utils/templating");
+const { FileLogSink } = require("../build/test/dummy/FileLogSink");
+
+test("redactQueryParams hides the mock password and keeps other params", () => {
+  const query = { rq_password: "s3cret", other: "x", list: ["a", "b"] };
+  assert.deepEqual(redactQueryParams(query), { rq_password: "[REDACTED]", other: "x", list: ["a", "b"] });
+  assert.equal(query.rq_password, "s3cret", "the original object is not modified");
+  assert.deepEqual(redactQueryParams({ "rq_password[]": "s3cret" }), { "rq_password[]": "[REDACTED]" });
+  assert.deepEqual(redactQueryParams(undefined), {});
+});
+
+test("redactUrl hides the mock password in every form and keeps the rest of the URL", () => {
+  assert.equal(redactUrl("/m/secure?rq_password=s3cret&other=x"), "/m/secure?rq_password=[REDACTED]&other=x");
+  assert.equal(redactUrl("/m/a?x=1&rq%5Fpassword=s3cret#h"), "/m/a?x=1&rq%5Fpassword=[REDACTED]#h");
+  assert.equal(redactUrl("/m/a?rq_password[]=s3cret&rq_password=s3cret"), "/m/a?rq_password[]=[REDACTED]&rq_password=[REDACTED]");
+  assert.equal(redactUrl("/m/a?rq_password_hint=keep"), "/m/a?rq_password_hint=keep");
+  assert.equal(redactUrl("/m/a?a=1"), "/m/a?a=1");
+  assert.equal(redactUrl("/m/a"), "/m/a");
+});
+
+test("validatePassword accepts and rejects exactly as a strict comparison", () => {
+  const strict = (saved, request) => !saved || (!!request && saved === request);
+  const cases = [
+    ["abc", "abc"], ["abc", "abd"], ["abc", "ab"], ["abc", ""], ["abc", undefined], ["abc", ["abc"]],
+    ["", "x"], [undefined, "x"], ["pässwörd", "pässwörd"], ["😀x", "😁x"], ["\uD800", "�"], ["\uD800", "\uD800"],
+    [1234, "1234"], [1234, 1234],
+  ];
+  for (const [saved, request] of cases) {
+    assert.equal(validatePassword(saved, request), strict(saved, request), JSON.stringify([saved, request]));
+  }
+});
+
+test("getEffectiveLatency caps the latency and ignores invalid values", () => {
+  assert.equal(DEFAULT_MAX_LATENCY, 5000);
+  assert.equal(getEffectiveLatency(300), 300);
+  assert.equal(getEffectiveLatency(4999), 4999);
+  assert.equal(getEffectiveLatency(6000), 5000);
+  assert.equal(getEffectiveLatency(2147483647), 5000);
+  assert.equal(getEffectiveLatency("3000"), 3000);
+  for (const invalid of [-5, NaN, Infinity, "abc", null, undefined]) {
+    assert.equal(getEffectiveLatency(invalid), 0, String(invalid));
+  }
+  assert.equal(getEffectiveLatency(6000, 1000), 1000);
+  assert.equal(getEffectiveLatency(6000, 20000), 6000);
+  assert.equal(getEffectiveLatency(6000, NaN), 5000);
+});
+
+test("templates render helpers on one or several lines", () => {
+  const params = { urlParams: { id: "42" }, method: "POST", statusCode: 201, headers: { "x-test": "hello" } };
+  assert.equal(renderTemplate("{\"id\":\"{{ urlParam 'id' }}\",\n\"m\":\"{{ method }}\"}", params), "{\"id\":\"42\",\n\"m\":\"POST\"}");
+  assert.equal(renderTemplate("{{header\n'x-test'}}", params), "hello");
+  assert.equal(renderTemplate("<h1>{{method}}</h1>\n<p>{{ header 'x-test' }}</p>", params), "<h1>POST</h1>\n<p>hello</p>");
+  assert.equal(renderTemplate("{{ urlParam\n'id'\n}} done", params), "42 done");
+});
+
+test("expressions that are not helpers stay literal, even across lines", () => {
+  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { "x-internal-token": "secret123", "x-inject": "<img src=x>" } };
+  assert.equal(renderTemplate("{{lookup headers 'x-internal-token'}}", params), "{{lookup headers 'x-internal-token'}}");
+  assert.equal(renderTemplate("{{lookup\nheaders 'x-internal-token'}}", params), "{{lookup\nheaders 'x-internal-token'}}");
+  assert.equal(renderTemplate("{{headers.[x-internal-token]\n}}", params), "{{headers.[x-internal-token]\n}}");
+  assert.equal(renderTemplate("{{{header 'x-inject'}}}", params), "{{{header 'x-inject'}}}");
+  assert.equal(renderTemplate("{{{header\n'x-inject'}}}", params), "{{{header\n'x-inject'}}}");
+});
+
+test("FileLogSink keeps every log file inside its directory", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-server-sink-"));
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    const sink = new FileLogSink();
+    for (const mockId of ["mock-1", "../escape", "sub/../../nested", path.join(os.tmpdir(), "absolute")]) {
+      await sink.sendLog({ mockId, HarEntry: { mockId } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["absolute.log", "escape.log", "mock-1.log", "nested.log"]);
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
