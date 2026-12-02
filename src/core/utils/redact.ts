@@ -5,11 +5,15 @@ export const REDACTED_VALUE = "[REDACTED]";
 // Query params that carry a credential and must never reach a log or a HAR entry.
 const SENSITIVE_QUERY_PARAMS: string[] = [RQ_PASSWORD];
 
-// Also matches the bracketed forms (`rq_password[]`, `rq_password[0]`), which
-// the query parser can fold into the same param.
+// Also matches the bracketed forms that Express's query parser folds into the
+// same param: `rq_password[]`, `rq_password[0]`, `[rq_password]` and
+// `[rq_password][x]`.
 const isSensitiveQueryKey = (key: string): boolean => {
   return SENSITIVE_QUERY_PARAMS.some(
-    (param) => key === param || key.startsWith(`${param}[`)
+    (param) =>
+      key === param ||
+      key.startsWith(`${param}[`) ||
+      key.startsWith(`[${param}]`)
   );
 };
 

@@ -23,6 +23,9 @@ test("redactUrl hides the mock password in every form and keeps the rest of the 
   assert.equal(redactUrl("/m/secure?rq_password=s3cret&other=x"), "/m/secure?rq_password=[REDACTED]&other=x");
   assert.equal(redactUrl("/m/a?x=1&rq%5Fpassword=s3cret#h"), "/m/a?x=1&rq%5Fpassword=[REDACTED]#h");
   assert.equal(redactUrl("/m/a?rq_password[]=s3cret&rq_password=s3cret"), "/m/a?rq_password[]=[REDACTED]&rq_password=[REDACTED]");
+  // Express's query parser reads `[rq_password]` as `rq_password`.
+  assert.equal(redactUrl("/m/a?%5Brq_password%5D=s3cret"), "/m/a?%5Brq_password%5D=[REDACTED]");
+  assert.equal(redactUrl("/m/a?[rq_password][x]=s3cret"), "/m/a?[rq_password][x]=[REDACTED]");
   assert.equal(redactUrl("/m/a?rq_password_hint=keep"), "/m/a?rq_password_hint=keep");
   assert.equal(redactUrl("/m/a?a=1"), "/m/a?a=1");
   assert.equal(redactUrl("/m/a"), "/m/a");
@@ -72,6 +75,19 @@ test("expressions that are not helpers stay literal, even across lines", () => {
   assert.equal(renderTemplate("{{{header\n'x-inject'}}}", params), "{{{header\n'x-inject'}}}");
 });
 
+test("backslashes before an expression never make it live", () => {
+  const params = { urlParams: {}, method: "GET", statusCode: 200, headers: { "x-internal-token": "secret123" } };
+  // Handlebars reads `\{{` as literal and `\\{{` as a backslash plus a live expression.
+  assert.equal(renderTemplate("\\{{lookup headers 'x-internal-token'}}", params), "{{lookup headers 'x-internal-token'}}");
+  assert.equal(renderTemplate("\\\\{{lookup headers 'x-internal-token'}}", params), "\\{{lookup headers 'x-internal-token'}}");
+  assert.equal(renderTemplate("\\\\\\{{lookup headers 'x-internal-token'}}", params), "\\\\{{lookup headers 'x-internal-token'}}");
+  assert.equal(renderTemplate("\\{{lookup\nheaders 'x-internal-token'}}", params), "{{lookup\nheaders 'x-internal-token'}}");
+  assert.equal(renderTemplate("{{a}}\\{{lookup headers 'x-internal-token'}}", params).includes("secret123"), false);
+  // Helpers keep their Handlebars meaning.
+  assert.equal(renderTemplate("\\{{method}}", params), "{{method}}");
+  assert.equal(renderTemplate("\\\\{{method}}", params), "\\GET");
+});
+
 test("FileLogSink keeps every log file inside its directory", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-server-sink-"));
   const cwd = process.cwd();
@@ -81,7 +97,6 @@ test("FileLogSink keeps every log file inside its directory", async () => {
     for (const mockId of ["mock-1", "../escape", "sub/../../nested", path.join(os.tmpdir(), "absolute")]) {
       await sink.sendLog({ mockId, HarEntry: { mockId } });
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual(fs.readdirSync(dir).sort(), ["absolute.log", "escape.log", "mock-1.log", "nested.log"]);
   } finally {
     process.chdir(cwd);

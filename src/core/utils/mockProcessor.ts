@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "crypto";
+import { timingSafeEqual } from "crypto";
 
 // Default upper bound for a mock response's latency, in ms.
 export const DEFAULT_MAX_LATENCY = 5000;
@@ -19,10 +19,22 @@ export const getEffectiveLatency = (latency: unknown, maxLatency: number = DEFAU
     return Math.min(requested, cap);
 };
 
-// Fixed-length digest of the string's UTF-16 code units, so two strings have
-// the same digest exactly when they are equal.
-const passwordDigest = (password: string): Buffer => {
-    return createHash("sha256").update(Buffer.from(password, "utf16le")).digest();
+// Compares two strings in constant time. Both are encoded as UTF-16 code units
+// (so two strings have the same bytes exactly when they are equal) and padded
+// to the same length, which timingSafeEqual requires; the lengths are then
+// compared separately.
+const constantTimeEquals = (a: string, b: string): boolean => {
+    const bytesA = Buffer.from(a, "utf16le");
+    const bytesB = Buffer.from(b, "utf16le");
+    const length = Math.max(bytesA.length, bytesB.length);
+
+    const paddedA = Buffer.alloc(length);
+    const paddedB = Buffer.alloc(length);
+    bytesA.copy(paddedA);
+    bytesB.copy(paddedB);
+
+    const sameBytes = timingSafeEqual(paddedA, paddedB);
+    return sameBytes && bytesA.length === bytesB.length;
 };
 
 export const validatePassword = (
@@ -42,7 +54,7 @@ export const validatePassword = (
 
         // Constant-time compare, so the response time does not reveal how much
         // of the password matched.
-        if(!timingSafeEqual(passwordDigest(savedPassword), passwordDigest(requestPassword))) {
+        if(!constantTimeEquals(savedPassword, requestPassword)) {
             return false;
         }
     }

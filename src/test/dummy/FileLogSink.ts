@@ -21,11 +21,11 @@ export class FileLogSink implements ISink {
         }
 
         const logLine = `${JSON.stringify(log.HarEntry)}\n`;
-        fs.writeFile(filePath, logLine, { flag: 'a+' }, (err) => {
-            if(err) {
-                console.log("Error dumping log to file.");
-                throw err;
-            }
-        });
+        try {
+            await fs.promises.writeFile(filePath, logLine, { flag: 'a+' });
+        } catch (err) {
+            console.log("Error dumping log to file.");
+            throw err;
+        }
     }
 }
