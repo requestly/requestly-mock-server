@@ -36,8 +36,6 @@ class MockProcessor {
       urlParams,
       headers: request.headers as Record<string, string> || {},
     };
-    
-    console.log({ contextParams });
 
     const mockServerResponse: MockServerResponse = {
       statusCode: this.renderStatusCode(responseTemplate),

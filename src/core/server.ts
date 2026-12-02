@@ -7,6 +7,7 @@ import storageService from "../services/storageService";
 import { MockServerResponse } from "../types";
 import { HarMiddleware } from "../middlewares/har";
 import { cleanupPath } from "./utils";
+import { redactQueryParams } from "./utils/redact";
 
 interface MockServerOptions {
     port: number;
@@ -71,7 +72,7 @@ class MockServer {
         app.all(regex, async (req: Request, res: Response) => {
             console.log(`Initial Request`);
             console.log(`Path: ${req.path}`);
-            console.log(`Query Params: ${JSON.stringify(req.query)}`);
+            console.log(`Query Params: ${JSON.stringify(redactQueryParams(req.query))}`);
     
             // Stripping URL prefix
             if(req.path.indexOf(this.serverOptions.pathPrefix) === 0) {
