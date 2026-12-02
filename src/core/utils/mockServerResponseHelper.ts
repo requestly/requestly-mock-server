@@ -15,6 +15,12 @@ export const getServerMockResponse = (statusCode: HttpStatusCode): MockServerRes
                 headers: {},
                 body: "Unauthorized, please check if you have access to this route or append a x-password query-param to your URL",
             }
+        case HttpStatusCode.INTERNAL_SERVER_ERROR:
+            return {
+                statusCode,
+                headers: {},
+                body: "Mock could not be served",
+            }
     }
 
     return {

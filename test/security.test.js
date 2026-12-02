@@ -197,3 +197,60 @@ test("every mock response gets nosniff and a sandbox CSP after the author's head
     console.debug = originalDebug;
   }
 });
+
+test("a mock that can't be served gets a 500, and the server keeps serving", async () => {
+  const { MockServer } = require("../build");
+  const mock = (id, body) => ({ id, name: id, method: "GET", endpoint: id, responses: [{ id: "r", latency: 0, statusCode: 200, headers: { "content-type": "application/json" }, body }] });
+  const mocks = {
+    refused: mock("refused", "{\"a\":\"{{constructor\n}}\"}"),
+    ok: mock("ok", "{\"a\":1}"),
+  };
+  const config = {
+    src: {
+      getMockSelectorMap: async () => ({
+        refused: { endpoint: "refused", method: "GET" },
+        broken: { endpoint: "broken", method: "GET" },
+        ok: { endpoint: "ok", method: "GET" },
+      }),
+      getMock: async (id) => {
+        if (id === "broken") {
+          throw new Error("storage unavailable");
+        }
+        return mocks[id] || null;
+      },
+    },
+  };
+  const originalLog = console.log;
+  const originalDebug = console.debug;
+  const originalError = console.error;
+  const errors = [];
+  console.log = console.debug = () => {};
+  console.error = (...args) => errors.push(args.join(" "));
+  const listener = new MockServer({ storageConfig: config, pathPrefix: "/m" }).app.listen(0);
+  try {
+    await new Promise((resolve) => listener.once("listening", resolve));
+    const base = `http://127.0.0.1:${listener.address().port}/m`;
+
+    for (const id of ["refused", "broken"]) {
+      const res = await fetch(`${base}/${id}`, { signal: AbortSignal.timeout(5000) });
+      assert.equal(res.status, 500, id);
+      assert.equal(await res.text(), "Mock could not be served", id);
+      assert.match(res.headers.get("content-type"), /^text\/plain/, id);
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff", id);
+      assert.equal(res.headers.get("content-security-policy"), "sandbox", id);
+    }
+    assert.deepEqual(errors, [
+      "Mock request failed: Mock template contains an unsupported expression",
+      "Mock request failed: storage unavailable",
+    ]);
+
+    const ok = await fetch(`${base}/ok`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(ok.status, 200);
+    assert.equal(await ok.text(), "{\"a\":1}");
+  } finally {
+    listener.close();
+    console.log = originalLog;
+    console.debug = originalDebug;
+    console.error = originalError;
+  }
+});

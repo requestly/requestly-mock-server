@@ -10,6 +10,8 @@ import { cleanupPath } from "./utils";
 import { redactQueryParams } from "./utils/redact";
 import { DEFAULT_MAX_LATENCY } from "./utils/mockProcessor";
 import { applySecurityHeaders, toServableMockResponse } from "./utils/responseHeaders";
+import { getServerMockResponse } from "./utils/mockServerResponseHelper";
+import { HttpStatusCode } from "../enums/mockServerResponse";
 
 interface MockServerOptions {
     port: number;
@@ -89,9 +91,19 @@ class MockServer {
                 console.log(`Path after stripping prefix and cleanup: ${req.path}`);
             }
     
-            const mockResponse: MockServerResponse = await MockServerHandler.handleEndpoint(req, {
-                maxLatency: this.serverOptions.maxLatency,
-            });
+            // Express 4 doesn't handle a rejected promise from an async route:
+            // the request never gets a response and the process exits on the
+            // unhandled rejection. A mock that can't be served (for example a
+            // refused template, or a storage error) gets a 500 instead.
+            let mockResponse: MockServerResponse;
+            try {
+                mockResponse = await MockServerHandler.handleEndpoint(req, {
+                    maxLatency: this.serverOptions.maxLatency,
+                });
+            } catch (error) {
+                console.error(`Mock request failed: ${error instanceof Error ? error.message : "unknown error"}`);
+                mockResponse = getServerMockResponse(HttpStatusCode.INTERNAL_SERVER_ERROR);
+            }
             console.debug("[Debug] Final Mock Response", mockResponse);
 
             res.locals.rq_metadata = mockResponse.metadata;
