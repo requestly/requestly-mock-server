@@ -7,6 +7,7 @@ import { DEFAULT_MAX_LATENCY, getEffectiveLatency, validatePassword } from "../u
 import { getServerMockResponse } from "../utils/mockServerResponseHelper";
 import pathMatcher from "../utils/pathMatcher";
 import { renderTemplate } from "../utils/templating";
+import { getPostData } from "../utils/harFormatter";
 
 export interface MockProcessorOptions {
   // Upper bound for a mock response's latency, in ms.
@@ -42,6 +43,7 @@ class MockProcessor {
       statusCode: responseTemplate.statusCode,
       urlParams,
       headers: request.headers as Record<string, string> || {},
+      data: getPostData(request)
     };
 
     const mockServerResponse: MockServerResponse = {
